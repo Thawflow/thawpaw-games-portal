@@ -652,6 +652,31 @@ let backendUrl = localStorage.getItem(CF_BACKEND_KEY) || DEFAULT_CF_URL;
 let session = null; isSuperAdmin = false; // { id, nickname, role }
 var isSuperAdmin = false;
 
+// ── 内网快车道（2026-12-06 小马）────────────────────────────────────────────
+// 家里用 NAS 上的 nas-worker（TPG 后端自建）：页面从 NAS 打开时，/api 与页面同源
+// ⇒ 无 mixed-content 问题（页面 http、请求 http），且后端零公网往返。
+// 判定：当前页面 host 是 NAS 地址 且 同源 /api/test 探活通 → 用相对路径 '/api'。
+// 不满足（公网 GH Pages / 探活失败）→ 保持原 CF 域，行为与旧版完全一致。
+const LAN_BACKEND_HOSTS = ['192.168.1.111', 'localhost', '127.0.0.1'];
+function isLanHost(){
+  return LAN_BACKEND_HOSTS.indexOf(location.hostname) >= 0;
+}
+async function detectLanBackend(){
+  if (!isLanHost()) return false;
+  try{
+    const ctl = new AbortController();
+    const t = setTimeout(() => ctl.abort(), 1500);
+    const r = await fetch('/api/test', { signal: ctl.signal, headers: {'User-Agent':'curl/8.7.1'} });
+    clearTimeout(t);
+    if (r.ok){
+      backendUrl = '/api';
+      console.log('[lan] 后端已切到 NAS 内网通道（同源 /api）');
+      return true;
+    }
+  }catch(e){ /* 探活失败 = 保持 CF */ }
+  return false;
+}
+
 function getBackendBase(){
   return backendUrl.replace(/\/+$/, '');
 }
@@ -2615,6 +2640,12 @@ function deleteVisitorAccount(id, nick){
     }
   }).catch(function(){ alert('❌ 网络错误'); });
 }
+
+// ── 内网快车道探测（2026-12-06 小马）── 立即执行；命中后全局 backendUrl 已替换，
+//   后续 apiGet/apiPost 自动走同源 /api。探活 1.5s 超时，失败零影响。
+detectLanBackend().then(function(hit){
+  if(hit) console.log('[lan] NAS 内网通道启用');
+});
 </script>
 
 </body>
